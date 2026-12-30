@@ -1,0 +1,14 @@
+How to add these files to your existing GitHub repository
+
+1. Download and extract neural-chess-engine-phase1.zip.
+2. Open https://github.com/Sharl20/neural-chess-engine
+3. Click Add file -> Upload files.
+4. Upload the extracted contents (including the environment and tests folders).
+5. Choose the commit message: "Add Phase 1 chess environment and encoders".
+6. Click Commit changes.
+
+The existing README.md will be replaced by the expanded project README.
+
+To run locally after downloading or cloning:
+    python -m pip install -r requirements.txt
+    python -m pytest
