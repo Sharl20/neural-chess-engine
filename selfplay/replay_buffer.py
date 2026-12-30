@@ -24,7 +24,7 @@ class ReplayBuffer:
     Values remain float32.
     """
 
-    FORMAT_VERSION = 1
+    FORMAT_VERSION = 2
 
     def __init__(self, capacity: int = 20_000, seed: Optional[int] = None) -> None:
         if capacity < 1:
@@ -43,7 +43,10 @@ class ReplayBuffer:
 
         state = np.asarray(sample.state, dtype=np.float32)
         policy = np.asarray(sample.policy, dtype=np.float32).reshape(-1)
-        value = float(sample.value)
+        value_valid = sample.value_valid
+
+        if not isinstance(value_valid, (bool, np.bool_)):
+            raise ValueError("value_valid must be a boolean")
 
         if state.shape != BOARD_SHAPE:
             raise ValueError(f"state must have shape {BOARD_SHAPE}, got {state.shape}")
@@ -64,6 +67,7 @@ class ReplayBuffer:
             state=state.astype(np.float16, copy=True),
             policy=policy.astype(np.float16, copy=True),
             value=value,
+            value_valid=bool(value_valid),
         )
         self._samples.append(stored)
 
@@ -89,13 +93,21 @@ class ReplayBuffer:
         states = np.stack([item.state for item in selected]).astype(np.float32)
         policies = np.stack([item.policy for item in selected]).astype(np.float32)
         values = np.asarray([item.value for item in selected], dtype=np.float32)
+        value_valid = np.asarray(
+            [item.value_valid for item in selected],
+            dtype=np.bool_,
+        )
 
         # Float16 storage slightly changes the probability sum; renormalize.
         sums = policies.sum(axis=1, keepdims=True)
         policies = policies / np.maximum(sums, 1e-12)
 
-        return {"states": states, "policies": policies, "values": values}
-
+        return {
+            "states": states,
+            "policies": policies,
+            "values": values,
+            "value_valid": value_valid,
+        }
     def save(self, path: str | Path) -> Path:
         """Atomically save the buffer as a compressed NPZ (no pickle needed)."""
         destination = Path(path)
@@ -105,10 +117,15 @@ class ReplayBuffer:
             states = np.stack([sample.state for sample in self._samples]).astype(np.float16)
             policies = np.stack([sample.policy for sample in self._samples]).astype(np.float16)
             values = np.asarray([sample.value for sample in self._samples], dtype=np.float32)
+            value_valid = np.asarray(
+                [sample.value_valid for sample in self._samples],
+                dtype=np.bool_,
+            )
         else:
             states = np.empty((0, *BOARD_SHAPE), dtype=np.float16)
             policies = np.empty((0, ACTION_SIZE), dtype=np.float16)
             values = np.empty((0,), dtype=np.float32)
+            value_valid = np.empty((0,), dtype=np.bool_)
 
         metadata = json.dumps(
             {"format_version": self.FORMAT_VERSION, "capacity": self.capacity}
@@ -127,6 +144,7 @@ class ReplayBuffer:
                     policies=policies,
                     values=values,
                     metadata=np.asarray(metadata),
+                    value_valid=value_valid,
                 )
             os.replace(temp_path, destination)
         finally:
@@ -146,7 +164,7 @@ class ReplayBuffer:
         """Load a previously saved NPZ buffer without allowing object pickle."""
         source = Path(path)
         with np.load(source, allow_pickle=False) as data:
-            required = {"states", "policies", "values", "metadata"}
+            required = {"states", "policies", "values", "metadata" ,"value_valid"}
             if not required.issubset(data.files):
                 raise ValueError("Replay buffer file is missing required arrays")
 
@@ -157,6 +175,7 @@ class ReplayBuffer:
             states = np.asarray(data["states"])
             policies = np.asarray(data["policies"])
             values = np.asarray(data["values"])
+            value_valid = np.asarray(data["value_valid"])
 
             if states.ndim != 4 or tuple(states.shape[1:]) != BOARD_SHAPE:
                 raise ValueError(f"Invalid states array shape: {states.shape}")
@@ -164,12 +183,19 @@ class ReplayBuffer:
                 raise ValueError(f"Invalid policies array shape: {policies.shape}")
             if values.shape != (len(states),):
                 raise ValueError(f"Invalid values array shape: {values.shape}")
-
+            if value_valid.shape != (len(states),):
+                raise ValueError(f"Invalid value_valid array shape: {value_valid.shape}")
+                
             stored_capacity = int(metadata.get("capacity", max(1, len(states))))
             buffer = cls(capacity=stored_capacity if capacity is None else capacity, seed=seed)
             start = max(0, len(states) - buffer.capacity)
 
-            for state, policy, value in zip(states[start:], policies[start:], values[start:]):
+            for state, policy, value, valid in zip(
+                states[start:],
+                policies[start:],
+                values[start:],
+                value_valid[start:],
+            ):
                 # Renormalize float16 probabilities before strict validation.
                 policy32 = np.asarray(policy, dtype=np.float32)
                 total = float(policy32.sum())
@@ -181,6 +207,7 @@ class ReplayBuffer:
                         state=np.asarray(state, dtype=np.float32),
                         policy=policy32,
                         value=float(value),
+                        value_valid=bool(valid),
                     )
                 )
 
