@@ -86,7 +86,7 @@ class ChessNetwork(nn.Module):
             gain=0.01
         )
 
-nn.init.zeros_(self.value_head.fc2.bias)
+        nn.init.zeros_(self.value_head.fc2.bias)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if x.ndim != 4:
