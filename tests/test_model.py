@@ -55,3 +55,16 @@ def test_network_can_move_to_cuda_when_available():
 
     assert policy_logits.device.type == "cuda"
     assert value.device.type == "cuda"
+def test_value_head_is_not_saturated_at_initialization():
+    torch.manual_seed(42)
+
+    model = ChessNetwork()
+    model.eval()
+
+    x = torch.randn(32, 18, 8, 8)
+
+    with torch.no_grad():
+        _, value = model(x)
+
+    assert torch.all(torch.isfinite(value))
+    assert torch.max(torch.abs(value)) < 0.5
