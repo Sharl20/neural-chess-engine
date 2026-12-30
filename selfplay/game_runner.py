@@ -58,6 +58,7 @@ class TrainingSample:
     state: np.ndarray
     policy: np.ndarray
     value: float
+    value_valid: bool
 
 
 @dataclass(slots=True)
@@ -144,6 +145,7 @@ def play_self_play_game(
         board.push(search_result.move)
 
     outcome = board.outcome(claim_draw=True)
+    value_valid = outcome is not None
     if outcome is None:
         # Maximum-ply safeguard: avoid infinite games in early self-play.
         winner = None
@@ -159,6 +161,7 @@ def play_self_play_game(
             state=state,
             policy=policy,
             value=_outcome_value(winner, player_to_move),
+            value_valid=value_valid,
         )
         for state, policy, player_to_move in pending
     ]
