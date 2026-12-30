@@ -78,6 +78,15 @@ class ChessNetwork(nn.Module):
                 )
                 if module.bias is not None:
                     nn.init.zeros_(module.bias)
+        # Special initialization for the final value layer.
+        # This prevents Tanh saturation at initialization.
+
+        nn.init.xavier_uniform_(
+            self.value_head.fc2.weight,
+            gain=0.01
+        )
+
+nn.init.zeros_(self.value_head.fc2.bias)
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if x.ndim != 4:
